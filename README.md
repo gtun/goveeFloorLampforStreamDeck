@@ -29,7 +29,7 @@ The plugin listens on UDP 4002 for status and discovery replies. If another Gove
 ```bash
 npm install
 npm test                # builds, then tests against a simulated Govee light on loopback
-npm run install-windows # build, copy into Stream Deck's plugin folder, restart Stream Deck
+npm run install-windows # build, copy into Stream Deck's plugin folder, reload just this plugin
 npm run icons           # re-render PNG icons (needs Chrome/Edge + ImageMagick)
 npm run pack            # dist/com.gtun.goveelan.streamDeckPlugin
 ```
