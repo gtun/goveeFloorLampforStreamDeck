@@ -1,0 +1,128 @@
+{
+	"$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+	"Name": "Govee LAN",
+	"Version": "1.0.0.0",
+	"Author": "gtun",
+	"Description": "Stream Deck + dials for Govee lights over the local network, addressed by IP. No Govee API key: turn on LAN Control for the light in the Govee Home app. Brightness, hue, saturation and color temperature, each with its own step size; tap the screen or press the dial for power.",
+	"UUID": "com.gtun.goveelan",
+	"Category": "Govee LAN",
+	"CategoryIcon": "imgs/plugin/category-icon",
+	"Icon": "imgs/plugin/marketplace",
+	"CodePath": "bin/plugin.js",
+	"PropertyInspectorPath": "ui/settings.html",
+	"SDKVersion": 3,
+	"Software": {
+		"MinimumVersion": "7.1"
+	},
+	"OS": [
+		{
+			"Platform": "windows",
+			"MinimumVersion": "10"
+		},
+		{
+			"Platform": "mac",
+			"MinimumVersion": "12"
+		}
+	],
+	"Nodejs": {
+		"Version": "24"
+	},
+	"Actions": [
+		{
+			"Name": "Brightness",
+			"UUID": "com.gtun.goveelan.brightness",
+			"Icon": "imgs/actions/brightness/icon",
+			"Tooltip": "Turn for brighter / dimmer. Tap the screen or press for power.",
+			"Controllers": [
+				"Encoder"
+			],
+			"Encoder": {
+				"Icon": "imgs/actions/brightness/dial",
+				"layout": "layouts/dial.json",
+				"StackColor": "#8A6420",
+				"TriggerDescription": {
+					"Rotate": "Brighter / dimmer",
+					"Push": "Power on / off",
+					"Touch": "Power on / off"
+				}
+			},
+			"States": [
+				{
+					"Image": "imgs/actions/brightness/key"
+				}
+			]
+		},
+		{
+			"Name": "Color Hue",
+			"UUID": "com.gtun.goveelan.hue",
+			"Icon": "imgs/actions/hue/icon",
+			"Tooltip": "Turn to move around the color wheel (switches the light to color mode). Tap the screen or press for power.",
+			"Controllers": [
+				"Encoder"
+			],
+			"Encoder": {
+				"Icon": "imgs/actions/hue/dial",
+				"layout": "layouts/dial.json",
+				"StackColor": "#7A2E8A",
+				"TriggerDescription": {
+					"Rotate": "Change hue",
+					"Push": "Power on / off",
+					"Touch": "Power on / off"
+				}
+			},
+			"States": [
+				{
+					"Image": "imgs/actions/hue/key"
+				}
+			]
+		},
+		{
+			"Name": "Color Saturation",
+			"UUID": "com.gtun.goveelan.saturation",
+			"Icon": "imgs/actions/saturation/icon",
+			"Tooltip": "Turn for more / less saturated color (switches the light to color mode). Tap the screen or press for power.",
+			"Controllers": [
+				"Encoder"
+			],
+			"Encoder": {
+				"Icon": "imgs/actions/saturation/dial",
+				"layout": "layouts/dial.json",
+				"StackColor": "#2E7A5A",
+				"TriggerDescription": {
+					"Rotate": "More / less color",
+					"Push": "Power on / off",
+					"Touch": "Power on / off"
+				}
+			},
+			"States": [
+				{
+					"Image": "imgs/actions/saturation/key"
+				}
+			]
+		},
+		{
+			"Name": "White Temperature",
+			"UUID": "com.gtun.goveelan.temperature",
+			"Icon": "imgs/actions/temperature/icon",
+			"Tooltip": "Turn for warmer / cooler white light (switches the light to white mode). Tap the screen or press for power.",
+			"Controllers": [
+				"Encoder"
+			],
+			"Encoder": {
+				"Icon": "imgs/actions/temperature/dial",
+				"layout": "layouts/dial.json",
+				"StackColor": "#2F5D8A",
+				"TriggerDescription": {
+					"Rotate": "Warmer / cooler",
+					"Push": "Power on / off",
+					"Touch": "Power on / off"
+				}
+			},
+			"States": [
+				{
+					"Image": "imgs/actions/temperature/key"
+				}
+			]
+		}
+	]
+}

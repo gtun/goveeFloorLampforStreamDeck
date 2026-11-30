@@ -1,0 +1,5 @@
+node_modules/
+dist/
+com.gtun.goveelan.sdPlugin/bin/
+com.gtun.goveelan.sdPlugin/logs/
+*.streamDeckPlugin

@@ -1,0 +1,10 @@
+{
+	"$schema": "https://schemas.elgato.com/streamdeck/plugins/layout.json",
+	"id": "com.gtun.goveelan.dial",
+	"items": [
+		{ "key": "title", "type": "text", "rect": [12, 6, 100, 24], "font": { "size": 16, "weight": 600 }, "alignment": "left", "color": "#ffffff", "zOrder": 1 },
+		{ "key": "value", "type": "text", "rect": [112, 6, 76, 24], "font": { "size": 16, "weight": 600 }, "alignment": "right", "color": "#ffffff", "zOrder": 1 },
+		{ "key": "bar", "type": "pixmap", "rect": [12, 36, 176, 34], "zOrder": 2 },
+		{ "key": "sub", "type": "text", "rect": [12, 74, 176, 20], "font": { "size": 12, "weight": 400 }, "alignment": "left", "color": "#a0a0a0", "zOrder": 1 }
+	]
+}

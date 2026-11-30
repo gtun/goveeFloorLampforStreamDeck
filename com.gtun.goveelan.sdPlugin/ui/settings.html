@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Govee LAN</title>
+<style>
+	:root {
+		--bg: #2d2d2d;
+		--field: #3d3d3d;
+		--line: #444;
+		--text: #d8d8d8;
+		--muted: #9a9a9a;
+		--accent: #0a84ff;
+		--ok: #30c060;
+		--danger: #e5484d;
+	}
+	* { box-sizing: border-box; }
+	html, body { margin: 0; background: var(--bg); color: var(--text); }
+	body {
+		padding: 8px 12px 16px 0;
+		font: 9pt "Segoe UI", -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif;
+		-webkit-user-select: none;
+		user-select: none;
+	}
+	.row { display: flex; align-items: center; min-height: 32px; gap: 8px; }
+	.row > label { flex: 0 0 96px; text-align: right; color: var(--muted); }
+	.row > .val { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; }
+	input {
+		font: inherit;
+		color: var(--text);
+		background: var(--field);
+		border: 1px solid transparent;
+		border-radius: 3px;
+		height: 24px;
+		padding: 0 6px;
+		-webkit-user-select: text;
+		user-select: text;
+		min-width: 0;
+	}
+	input:focus { outline: none; border-color: var(--accent); }
+	input.invalid { border-color: var(--danger); }
+	input#ip { flex: 1; }
+	input.num { width: 72px; }
+	.unit { color: var(--muted); }
+	button {
+		font: inherit;
+		color: var(--text);
+		background: #3a3a3a;
+		border: 1px solid #555;
+		border-radius: 3px;
+		height: 24px;
+		padding: 0 10px;
+		cursor: pointer;
+		white-space: nowrap;
+	}
+	button:hover { background: #454545; }
+	button:disabled { opacity: 0.5; cursor: default; }
+	.note { margin: 2px 0 6px 104px; color: var(--muted); line-height: 1.45; }
+	.note.ok { color: var(--ok); }
+	.note.bad { color: var(--danger); }
+	#found { margin: 2px 0 4px 104px; display: flex; flex-direction: column; gap: 3px; }
+	#found button { text-align: left; height: auto; padding: 4px 8px; }
+	#found button small { color: var(--muted); margin-left: 6px; }
+	.presets { display: flex; gap: 4px; flex-wrap: wrap; }
+	.presets button { padding: 0 7px; }
+	.presets button.on { border-color: var(--accent); color: #fff; }
+	hr { border: 0; border-top: 1px solid var(--line); margin: 10px 0 8px 104px; }
+	[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+	<div class="row">
+		<label for="ip">Lamp IP</label>
+		<div class="val">
+			<input id="ip" type="text" placeholder="192.168.1.50" spellcheck="false" autocomplete="off" />
+			<button id="test" title="Ask the lamp for its status">Test</button>
+		</div>
+	</div>
+	<div class="row">
+		<label></label>
+		<div class="val"><button id="scan">Find Govee lights on this network</button></div>
+	</div>
+	<div id="found" hidden></div>
+	<div id="status" class="note"></div>
+
+	<hr />
+
+	<div class="row">
+		<label for="step">Step per click</label>
+		<div class="val">
+			<input id="step" class="num" type="number" min="1" step="1" />
+			<span class="unit" id="stepUnit"></span>
+		</div>
+	</div>
+	<div class="row">
+		<label></label>
+		<div class="val presets" id="presets"></div>
+	</div>
+	<div class="note" id="stepNote"></div>
+
+	<div id="kelvinRows" hidden>
+		<hr />
+		<div class="row">
+			<label for="minK">Warmest</label>
+			<div class="val"><input id="minK" class="num" type="number" min="1000" max="10000" step="100" /><span class="unit">K</span></div>
+		</div>
+		<div class="row">
+			<label for="maxK">Coolest</label>
+			<div class="val"><input id="maxK" class="num" type="number" min="1000" max="10000" step="100" /><span class="unit">K</span></div>
+		</div>
+		<div class="note">The range your light supports. Many Govee lamps do 2200–6500 K; the LAN API allows 2000–9000 K.</div>
+	</div>
+
+	<hr />
+	<div class="note">
+		Needs <b>LAN Control</b> switched on for the light in the Govee Home app (device → settings). No API key or Govee account is used.
+		Tap the touch screen or press the dial to turn the light on or off.
+	</div>
+
+<script>
+	const KINDS = {
+		brightness: { unit: "%", def: 5, presets: [1, 5, 10, 25], what: "brightness" },
+		hue: { unit: "°", def: 10, presets: [1, 5, 10, 15, 30], what: "hue (the full wheel is 360°)" },
+		saturation: { unit: "%", def: 5, presets: [1, 5, 10, 25], what: "saturation" },
+		temperature: { unit: "K", def: 100, presets: [50, 100, 250, 500], what: "temperature" },
+	};
+	const DEF_MIN_K = 2000, DEF_MAX_K = 9000;
+	const $ = (id) => document.getElementById(id);
+	const ipRe = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
+
+	let ws, uuid, actionUuid, kind = "brightness", settings = {};
+
+	function send(event, payload) {
+		if (ws && ws.readyState === 1) ws.send(JSON.stringify({ event, context: uuid, action: actionUuid, payload }));
+	}
+	function save() { send("setSettings", settings); }
+	function status(text, cls) { const el = $("status"); el.textContent = text; el.className = "note " + (cls || ""); }
+
+	function render() {
+		const k = KINDS[kind];
+		$("ip").value = settings.ip || "";
+		$("step").value = settings.step || k.def;
+		$("stepUnit").textContent = k.unit;
+		$("stepNote").textContent = `How much each click of the dial changes ${k.what}. Turning fast sends several clicks at once.`;
+		const presets = $("presets");
+		presets.innerHTML = "";
+		for (const p of k.presets) {
+			const b = document.createElement("button");
+			b.textContent = p + k.unit;
+			b.className = Number($("step").value) === p ? "on" : "";
+			b.onclick = () => { settings.step = p; save(); render(); };
+			presets.appendChild(b);
+		}
+		$("kelvinRows").hidden = kind !== "temperature";
+		$("minK").value = settings.minK || DEF_MIN_K;
+		$("maxK").value = settings.maxK || DEF_MAX_K;
+	}
+
+	let ipTimer;
+	$("ip").addEventListener("input", () => {
+		const v = $("ip").value.trim();
+		const ok = v === "" || ipRe.test(v);
+		$("ip").classList.toggle("invalid", !ok);
+		clearTimeout(ipTimer);
+		if (ok) ipTimer = setTimeout(() => { settings.ip = v; save(); status(""); }, 400);
+	});
+	$("step").addEventListener("change", () => {
+		const n = Math.round(Number($("step").value));
+		settings.step = n >= 1 ? n : KINDS[kind].def;
+		save(); render();
+	});
+	for (const id of ["minK", "maxK"]) {
+		$(id).addEventListener("change", () => {
+			const n = Math.round(Number($(id).value));
+			settings[id] = n >= 1000 && n <= 10000 ? n : (id === "minK" ? DEF_MIN_K : DEF_MAX_K);
+			save(); render();
+		});
+	}
+	$("scan").onclick = () => {
+		$("scan").disabled = true;
+		$("scan").textContent = "Searching…";
+		$("found").hidden = true;
+		send("sendToPlugin", { cmd: "scan" });
+	};
+	$("test").onclick = () => {
+		const ip = $("ip").value.trim();
+		if (!ipRe.test(ip)) return status("Enter the light's IP address first.", "bad");
+		$("test").disabled = true;
+		status("Asking " + ip + "…");
+		send("sendToPlugin", { cmd: "test", ip });
+	};
+
+	function onPluginMessage(msg) {
+		if (msg.cmd === "scanResult") {
+			$("scan").disabled = false;
+			$("scan").textContent = "Find Govee lights on this network";
+			const found = $("found");
+			found.innerHTML = "";
+			if (!msg.listening) return status("Can't listen on UDP port 4002 (another Govee app may be holding it), so discovery doesn't work. Type the IP instead.", "bad");
+			if (!msg.devices.length) return status("No lights answered. Check that LAN Control is on in the Govee app, or type the IP (it's in your router's client list).", "bad");
+			status(`Found ${msg.devices.length}. Click one to use it.`);
+			for (const d of msg.devices) {
+				const b = document.createElement("button");
+				b.innerHTML = `${d.ip}<small>${d.sku || "Govee"}${d.device ? " · " + d.device.slice(-5) : ""}</small>`;
+				b.onclick = () => { settings.ip = d.ip; save(); render(); found.hidden = true; status("Using " + d.ip + "."); };
+				found.appendChild(b);
+			}
+			found.hidden = false;
+		} else if (msg.cmd === "testResult") {
+			$("test").disabled = false;
+			if (!msg.listening) return status("Commands are sent, but status can't be read: UDP port 4002 is held by another program (another Govee plugin?).", "bad");
+			const s = msg.status;
+			if (!s) return status(`No reply from ${msg.ip}. Is the light powered, on Wi-Fi, and is LAN Control on?`, "bad");
+			const look = s.kelvin ? `white ${s.kelvin} K` : `color rgb(${s.color.r}, ${s.color.g}, ${s.color.b})`;
+			status(`Connected. ${s.on ? "On" : "Off"}, brightness ${s.brightness}%, ${look}.`, "ok");
+		}
+	}
+
+	window.connectElgatoStreamDeckSocket = function (port, inUuid, registerEvent, info, actionInfo) {
+		uuid = inUuid;
+		const ai = JSON.parse(actionInfo);
+		actionUuid = ai.action;
+		kind = actionUuid.split(".").pop();
+		if (!KINDS[kind]) kind = "brightness";
+		settings = ai.payload.settings || {};
+		render();
+		ws = new WebSocket("ws://127.0.0.1:" + port);
+		ws.onopen = () => ws.send(JSON.stringify({ event: registerEvent, uuid }));
+		ws.onmessage = (e) => {
+			const m = JSON.parse(e.data);
+			if (m.event === "didReceiveSettings") { settings = m.payload.settings || {}; render(); }
+			else if (m.event === "sendToPropertyInspector") onPluginMessage(m.payload);
+		};
+	};
+</script>
+</body>
+</html>
