@@ -3,8 +3,9 @@
 // by a single sender that coalesces fast spins into the latest value, so the lamp isn't flooded.
 import { hsvToRgb, kelvinToRgb, rgbToHs } from "./color.js";
 import type { GoveeLan, GoveeStatus } from "./govee.js";
+import { clampLevel, FIRST_SCENE, sceneByCode, sceneParam, scenePackets } from "./scenes.js";
 
-export type Mode = "color" | "white";
+export type Mode = "color" | "white" | "scene";
 
 export interface LampState {
 	on: boolean;
@@ -13,6 +14,8 @@ export interface LampState {
 	hue: number; // 0–359
 	sat: number; // 0–100
 	kelvin: number;
+	/** Code of the scene that is playing, or the last one played. */
+	scene: number;
 	/** null until the first status query finishes (or when status can't be queried at all). */
 	reachable: boolean | null;
 }
@@ -29,7 +32,7 @@ export interface LampOptions {
 type Kind = "power" | "brightness" | "color";
 
 export class Lamp {
-	state: LampState = { on: true, brightness: 50, mode: "white", hue: 30, sat: 100, kelvin: 4000, reachable: null };
+	state: LampState = { on: true, brightness: 50, mode: "white", hue: 30, sat: 100, kelvin: 4000, scene: FIRST_SCENE.code, reachable: null };
 	readonly opts: Required<LampOptions>;
 	#listeners = new Set<() => void>();
 	#dirty: Record<Kind, boolean> = { power: false, brightness: false, color: false };
@@ -37,6 +40,15 @@ export class Lamp {
 	#lastLocal = 0;
 	#lastReportedColor = "";
 	#poll?: ReturnType<typeof setInterval>;
+	#sceneTimer?: ReturnType<typeof setTimeout>;
+	/** Speed level chosen for each scene, so coming back to a scene keeps its speed. */
+	#speeds = new Map<number, number>();
+	/** What to go back to when a scene is stopped. */
+	#resume: { mode: "color" | "white"; brightness?: { from: number; to: number } } = { mode: "white" };
+	/** After a scene, the next reported color may be left over from it, so it only sets the baseline. */
+	#rebaseColor = false;
+	/** The color or scene changed but the lamp went off before it was sent. */
+	#colorUnsent = false;
 
 	constructor(
 		readonly ip: string,
@@ -86,8 +98,12 @@ export class Lamp {
 		// reported color is only believed when it differs from the last report (i.e. it changed elsewhere,
 		// like in the Govee app) or on the first report.
 		const colorKey = `${s.color.r},${s.color.g},${s.color.b},${s.kelvin}`;
+		const rebase = this.#rebaseColor;
+		if (st.mode !== "scene") this.#rebaseColor = false;
 		if (colorKey === this.#lastReportedColor) return;
 		this.#lastReportedColor = colorKey;
+		// Colors reported during a scene are just frames of the animation.
+		if (st.mode === "scene" || rebase) return;
 		if (s.kelvin > 0) {
 			st.mode = "white";
 			st.kelvin = s.kelvin;
@@ -105,6 +121,7 @@ export class Lamp {
 
 	setPower(on: boolean) {
 		this.state.on = on;
+		if (on && this.#colorUnsent) this.#dirty.color = true;
 		this.#change("power");
 	}
 
@@ -117,22 +134,71 @@ export class Lamp {
 	setHue(h: number) {
 		this.#ensureOn();
 		this.state.hue = Math.round(((h % 360) + 360) % 360);
-		this.state.mode = "color";
+		this.#setMode("color");
 		this.#change("color");
 	}
 
 	setSat(s: number) {
 		this.#ensureOn();
 		this.state.sat = Math.round(Math.max(0, Math.min(100, s)));
-		this.state.mode = "color";
+		this.#setMode("color");
 		this.#change("color");
 	}
 
 	setKelvin(k: number) {
 		this.#ensureOn();
 		this.state.kelvin = Math.round(k);
-		this.state.mode = "white";
+		this.#setMode("white");
 		this.#change("color");
+	}
+
+	/** Speed level (1-based) the given scene plays at. */
+	speedOf(code: number): number {
+		return this.#speeds.get(code) ?? sceneByCode(code)?.defaultLevel ?? 1;
+	}
+
+	/**
+	 * Plays a scene. State updates at once; with `delayMs` the lamp is only told after that long without
+	 * another scene change, so scrolling through scenes doesn't start every one on the way.
+	 */
+	setScene(code: number, opts: { level?: number; brightness?: number; delayMs?: number } = {}) {
+		const scene = sceneByCode(code);
+		if (!scene) return;
+		const st = this.state;
+		this.#ensureOn();
+		if (st.mode !== "scene") this.#resume = { mode: st.mode };
+		if (opts.level !== undefined) this.#speeds.set(code, clampLevel(scene, opts.level));
+		if (opts.brightness !== undefined) {
+			const to = Math.round(Math.max(1, Math.min(100, opts.brightness)));
+			this.#resume.brightness = { from: this.#resume.brightness?.from ?? st.brightness, to };
+			st.brightness = to;
+			this.#dirty.brightness = true;
+		}
+		st.scene = code;
+		st.mode = "scene";
+		clearTimeout(this.#sceneTimer);
+		this.#sceneTimer = undefined;
+		if (!opts.delayMs) return this.#change("color");
+		this.#lastLocal = Date.now();
+		this.#sceneTimer = setTimeout(() => this.#change("color"), opts.delayMs);
+		this.#emit();
+	}
+
+	/** Back to the color or white from before the scene, and its brightness if the scene set one and it wasn't changed since. */
+	stopScene() {
+		if (this.state.mode !== "scene") return;
+		const { mode, brightness } = this.#resume;
+		this.#setMode(mode);
+		if (brightness && this.state.brightness === brightness.to) {
+			this.state.brightness = brightness.from;
+			this.#dirty.brightness = true;
+		}
+		this.#change("color");
+	}
+
+	#setMode(mode: "color" | "white") {
+		if (this.state.mode === "scene") this.#rebaseColor = true;
+		this.state.mode = mode;
 	}
 
 	#ensureOn() {
@@ -143,12 +209,16 @@ export class Lamp {
 	}
 
 	#pending() {
-		return this.#flushing || this.#dirty.power || this.#dirty.brightness || this.#dirty.color;
+		return this.#sceneTimer !== undefined || this.#flushing || this.#dirty.power || this.#dirty.brightness || this.#dirty.color;
 	}
 
 	#change(kind: Kind) {
 		this.#lastLocal = Date.now();
 		this.#dirty[kind] = true;
+		if (kind === "color") {
+			clearTimeout(this.#sceneTimer);
+			this.#sceneTimer = undefined;
+		}
 		this.#emit();
 		if (!this.#flushing) void this.#flush();
 	}
@@ -165,6 +235,7 @@ export class Lamp {
 				}
 				if (!st.on) {
 					// Nothing else is visible while off; the values are kept and shown on the dials.
+					this.#colorUnsent ||= this.#dirty.color;
 					this.#dirty.brightness = this.#dirty.color = false;
 					continue;
 				}
@@ -173,16 +244,22 @@ export class Lamp {
 					await this.#send(() => this.lan.brightness(this.ip, st.brightness));
 				}
 				if (this.#dirty.color) {
-					this.#dirty.color = false;
-					await this.#send(() =>
-						st.mode === "white" ? this.lan.whiteKelvin(this.ip, st.kelvin, kelvinToRgb(st.kelvin)) : this.lan.color(this.ip, hsvToRgb(st.hue, st.sat)),
-					);
+					this.#dirty.color = this.#colorUnsent = false;
+					await this.#send(() => this.#sendLook());
 				}
 			}
 		} finally {
 			this.#flushing = false;
 			this.#lastLocal = Date.now();
 		}
+	}
+
+	#sendLook() {
+		const st = this.state;
+		if (st.mode === "white") return this.lan.whiteKelvin(this.ip, st.kelvin, kelvinToRgb(st.kelvin));
+		const scene = st.mode === "scene" ? sceneByCode(st.scene) : undefined;
+		if (scene) return this.lan.ptReal(this.ip, scenePackets(scene.code, sceneParam(scene, this.speedOf(scene.code))));
+		return this.lan.color(this.ip, hsvToRgb(st.hue, st.sat));
 	}
 
 	async #send(fn: () => Promise<void>) {

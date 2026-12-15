@@ -13,6 +13,8 @@ import streamDeck, {
 import { feedback, rotate, type DialKind, type DialSettings } from "./dials.js";
 import { GoveeLan } from "./govee.js";
 import { isIPv4, LampRegistry, type Lamp } from "./lamp.js";
+import { SCENE_SKU } from "./scene-data.js";
+import { CATEGORIES } from "./scenes.js";
 
 const log = (msg: string) => streamDeck.logger.warn(msg);
 export const lan = new GoveeLan({ log });
@@ -27,10 +29,26 @@ const loadGlobals = () =>
 		.getGlobalSettings<Globals>()
 		.then((g) => void (globals = g ?? {}))
 		.catch(() => {}));
-async function rememberIp(ip: string) {
-	if (globals.lastIp === ip) return;
+export async function rememberIp(raw?: string) {
+	const ip = raw?.trim();
+	if (!ip || !isIPv4(ip) || globals.lastIp === ip) return;
 	globals = { ...globals, lastIp: ip };
 	await streamDeck.settings.setGlobalSettings(globals);
+}
+
+/** The settings, with the last used lamp IP filled in (and saved) when they have none. */
+export async function withLastIp<T extends { ip?: string }>(action: { setSettings(s: T): Promise<void> }, settings: T): Promise<T> {
+	if (settings.ip) return settings;
+	await loadGlobals();
+	if (!globals.lastIp) return settings;
+	const filled = { ...settings, ip: globals.lastIp };
+	await action.setSettings(filled);
+	return filled;
+}
+
+export function lampAt(raw?: string): Lamp | undefined {
+	const ip = raw?.trim() ?? "";
+	return isIPv4(ip) ? lamps.get(ip) : undefined;
 }
 
 interface View {
@@ -40,7 +58,32 @@ interface View {
 	unsubscribe?: () => void;
 }
 
-type PiMessage = { cmd?: string; ip?: string };
+export type PiMessage = { cmd?: string; ip?: string };
+
+/** Requests from the settings page. */
+export async function handlePiMessage(msg: PiMessage) {
+	if (msg.cmd === "scan") {
+		const devices = await lan.scan();
+		await streamDeck.ui.sendToPropertyInspector({ cmd: "scanResult", listening: lan.listening, devices: devices.map((d) => ({ ...d })) });
+	} else if (msg.cmd === "test" && msg.ip && isIPv4(msg.ip)) {
+		const status = await lan.status(msg.ip.trim(), 2000);
+		await streamDeck.ui.sendToPropertyInspector({
+			cmd: "testResult",
+			ip: msg.ip,
+			listening: lan.listening,
+			status: status ? { ...status, color: { ...status.color } } : null,
+		});
+	} else if (msg.cmd === "scenes") {
+		await streamDeck.ui.sendToPropertyInspector({
+			cmd: "scenesResult",
+			sku: SCENE_SKU,
+			categories: CATEGORIES.map((c) => ({
+				name: c.name,
+				scenes: c.scenes.map(({ code, name, levels, defaultLevel }) => ({ code, name, levels, defaultLevel })),
+			})),
+		});
+	}
+}
 
 class GoveeDial extends SingletonAction<DialSettings> {
 	#views = new Map<string, View>();
@@ -51,13 +94,7 @@ class GoveeDial extends SingletonAction<DialSettings> {
 
 	override async onWillAppear(ev: WillAppearEvent<DialSettings>) {
 		if (!ev.action.isDial()) return;
-		let settings = ev.payload.settings;
-		if (!settings.ip) await loadGlobals();
-		if (!settings.ip && globals.lastIp) {
-			settings = { ...settings, ip: globals.lastIp };
-			await ev.action.setSettings(settings);
-		}
-		this.#attach(ev.action, settings);
+		this.#attach(ev.action, await withLastIp(ev.action, ev.payload.settings));
 	}
 
 	override onWillDisappear(ev: WillDisappearEvent<DialSettings>) {
@@ -67,8 +104,7 @@ class GoveeDial extends SingletonAction<DialSettings> {
 
 	override async onDidReceiveSettings(ev: DidReceiveSettingsEvent<DialSettings>) {
 		if (!ev.action.isDial()) return;
-		const ip = ev.payload.settings.ip?.trim();
-		if (ip && isIPv4(ip)) await rememberIp(ip);
+		await rememberIp(ev.payload.settings.ip);
 		this.#attach(ev.action, ev.payload.settings);
 	}
 
@@ -92,26 +128,14 @@ class GoveeDial extends SingletonAction<DialSettings> {
 		else void action.showAlert();
 	}
 
-	override async onSendToPlugin(ev: SendToPluginEvent<PiMessage, DialSettings>) {
-		const msg = ev.payload;
-		if (msg.cmd === "scan") {
-			const devices = await lan.scan();
-			await streamDeck.ui.sendToPropertyInspector({ cmd: "scanResult", listening: lan.listening, devices: devices.map((d) => ({ ...d })) });
-		} else if (msg.cmd === "test" && msg.ip && isIPv4(msg.ip)) {
-			const status = await lan.status(msg.ip.trim(), 2000);
-			await streamDeck.ui.sendToPropertyInspector({
-				cmd: "testResult",
-				ip: msg.ip,
-				listening: lan.listening,
-				status: status ? { ...status, color: { ...status.color } } : null,
-			});
-		}
+	override onSendToPlugin(ev: SendToPluginEvent<PiMessage, DialSettings>) {
+		return handlePiMessage(ev.payload);
 	}
 
 	#attach(action: DialAction<DialSettings>, settings: DialSettings) {
 		const old = this.#views.get(action.id);
 		const ip = settings.ip?.trim() ?? "";
-		const lamp = isIPv4(ip) ? lamps.get(ip) : undefined;
+		const lamp = lampAt(ip);
 		const view: View = { action, settings: { ...settings, ip } };
 		if (old?.lamp === lamp && old?.unsubscribe) {
 			view.lamp = lamp;

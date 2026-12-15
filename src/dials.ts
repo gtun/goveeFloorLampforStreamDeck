@@ -70,7 +70,8 @@ export function valueOf(kind: DialKind, st: LampState) {
 }
 
 /** The light the lamp is currently putting out (ignoring brightness). */
-export const lampRgb = (st: LampState): Rgb => (st.mode === "white" ? kelvinToRgb(st.kelvin) : hsvToRgb(st.hue, st.sat));
+export const lampRgb = (st: LampState): Rgb =>
+	st.mode === "scene" ? { r: 255, g: 255, b: 255 } : st.mode === "white" ? kelvinToRgb(st.kelvin) : hsvToRgb(st.hue, st.sat);
 
 export interface Feedback {
 	title: string;
@@ -87,6 +88,7 @@ export function feedback(kind: DialKind, st: LampState | null, s: DialSettings):
 	let sub = `Step ±${step}${unit(kind)}`;
 	if (st.reachable === false) sub = `No reply from ${s.ip}`;
 	else if (!st.on) sub = "Off · tap to turn on";
+	else if (inactive(kind, st) && st.mode === "scene") sub = `Scene playing · turn for ${kind === "temperature" ? "white" : "color"}`;
 	else if (kind === "temperature" && st.mode !== "white") sub = "Color mode · turn for white";
 	else if (inactive(kind, st)) sub = "White mode · turn for color";
 	return {

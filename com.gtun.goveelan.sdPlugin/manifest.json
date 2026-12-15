@@ -1,9 +1,9 @@
 {
 	"$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
 	"Name": "Govee LAN",
-	"Version": "1.0.0.0",
+	"Version": "1.1.0.0",
 	"Author": "gtun",
-	"Description": "Stream Deck + dials for Govee lights over the local network, addressed by IP. No Govee API key: turn on LAN Control for the light in the Govee Home app. Brightness, hue, saturation and color temperature, each with its own step size; tap the screen or press the dial for power.",
+	"Description": "Stream Deck + dials for Govee lights over the local network, addressed by IP. No Govee API key: turn on LAN Control for the light in the Govee Home app. Brightness, hue, saturation and color temperature, each with its own step size, plus animated scenes; tap the screen or press the dial for power.",
 	"UUID": "com.gtun.goveelan",
 	"Category": "Govee LAN",
 	"CategoryIcon": "imgs/plugin/category-icon",
@@ -121,6 +121,54 @@
 			"States": [
 				{
 					"Image": "imgs/actions/temperature/key"
+				}
+			]
+		},
+		{
+			"Name": "Scene",
+			"UUID": "com.gtun.goveelan.scene",
+			"Icon": "imgs/actions/scene/icon",
+			"Tooltip": "Animated scenes. Tap Scene, Speed or Bright on the screen to pick what the dial changes.",
+			"Controllers": [
+				"Encoder"
+			],
+			"Encoder": {
+				"Icon": "imgs/actions/scene/dial",
+				"layout": "layouts/scene.json",
+				"StackColor": "#5A3FA0",
+				"TriggerDescription": {
+					"Rotate": "Change scene, speed or brightness",
+					"Push": "Power on / off",
+					"Touch": "Pick setting, category or power"
+				}
+			},
+			"States": [
+				{
+					"Image": "imgs/actions/scene/key"
+				}
+			]
+		},
+		{
+			"Name": "Scene Key",
+			"UUID": "com.gtun.goveelan.scenekey",
+			"Icon": "imgs/actions/scene/icon",
+			"Tooltip": "Start an animated scene. Press again to go back to the previous color or white.",
+			"Controllers": [
+				"Keypad"
+			],
+			"DisableAutomaticStates": true,
+			"States": [
+				{
+					"Name": "Stopped",
+					"Image": "imgs/actions/scenekey/off",
+					"TitleAlignment": "bottom",
+					"FontSize": 12
+				},
+				{
+					"Name": "Playing",
+					"Image": "imgs/actions/scenekey/on",
+					"TitleAlignment": "bottom",
+					"FontSize": 12
 				}
 			]
 		}

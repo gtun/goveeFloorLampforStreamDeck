@@ -77,6 +77,12 @@ const glyphs = {
 				`<path d="M33 12 h6 M33 18 h4 M33 24 h6" stroke="${mono ? "#fff" : "#9ec9ff"}" stroke-width="2.4" stroke-linecap="round"/>`,
 			`<linearGradient id="t" x1="0" x2="0" y1="1" y2="0"><stop offset="0" stop-color="#ff9a3c"/><stop offset="1" stop-color="#cfe4ff"/></linearGradient>`,
 		),
+	scene: (mono) =>
+		svg(
+			`<path d="M20 5 L24 17 L36 21 L24 25 L20 37 L16 25 L4 21 L16 17 Z" fill="${mono ? "#fff" : "url(#p)"}"/>` +
+				`<path d="M36 27 L38.4 33.6 L45 36 L38.4 38.4 L36 45 L33.6 38.4 L27 36 L33.6 33.6 Z" fill="${mono ? "#fff" : "#ffd15c"}"/>`,
+			`<linearGradient id="p" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#5cc8ff"/><stop offset="1" stop-color="#c65cff"/></linearGradient>`,
+		),
 };
 const bulb = (c) =>
 	svg(
@@ -93,6 +99,12 @@ for (const [kind, g] of Object.entries(glyphs)) {
 	png(g(false), `${dir}/dial@2x.png`, 144);
 	png(onDark(g(false)), `${dir}/key.png`, 72);
 	png(onDark(g(false)), `${dir}/key@2x.png`, 144);
+}
+// The scene key leaves room for the scene's name below the glyph, and is lit while the scene plays.
+for (const [state, bg] of [["off", "#1d1d1f"], ["on", "#4a3390"]]) {
+	const key = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 144"><rect width="144" height="144" rx="20" fill="${bg}"/>${glyphs.scene(false).replace("<svg ", '<svg x="42" y="10" width="60" height="60" ')}</svg>`;
+	png(key, `${out}/actions/scenekey/${state}.png`, 72);
+	png(key, `${out}/actions/scenekey/${state}@2x.png`, 144);
 }
 png(bulb("#fff"), `${out}/plugin/category-icon.png`, 28);
 png(bulb("#fff"), `${out}/plugin/category-icon@2x.png`, 56);

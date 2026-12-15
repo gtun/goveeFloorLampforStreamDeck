@@ -3,3 +3,5 @@ export * from "./color.js";
 export * from "./dials.js";
 export * from "./govee.js";
 export * from "./lamp.js";
+export * from "./scene-dial.js";
+export * from "./scenes.js";

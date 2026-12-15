@@ -27,7 +27,8 @@ export async function fakeGovee({ commandPort, replyPort, scanPort, firmware = "
 				for (let i = 0; i < 19; i++) x ^= b[i];
 				if (b.length !== 20 || b[19] !== x) throw new Error("bad checksum");
 				if (b[0] === 0x33 && b[1] === 0x05 && b[2] === 0x15 && b[3] === 0x01)
-					Object.assign(actual, { color: { r: b[4], g: b[5], b: b[6] }, kelvin: (b[7] << 8) | b[8] });
+					Object.assign(actual, { color: { r: b[4], g: b[5], b: b[6] }, kelvin: (b[7] << 8) | b[8], scene: null });
+				else if (b[0] === 0x33 && b[1] === 0x05 && b[2] === 0x04) actual.scene = b[3] | (b[4] << 8);
 			}
 		} else if (msg.cmd === "devStatus") reply({ cmd: "devStatus", data: { ...state } });
 	});

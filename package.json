@@ -1,6 +1,6 @@
 {
   "name": "streamdeck-govee-lan",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Stream Deck + dials for Govee lights over the LAN (IP address, no API key): brightness, hue, saturation, color temperature",
   "scripts": {
     "build": "rollup -c",
@@ -9,6 +9,7 @@
     "validate": "streamdeck validate com.gtun.goveelan.sdPlugin",
     "pack": "npm run build && streamdeck pack com.gtun.goveelan.sdPlugin --output dist --force",
     "install-windows": "npm run build && node scripts/install-windows.mjs",
+    "scenes": "node scripts/fetch-scenes.mjs",
     "icons": "node scripts/make-icons.mjs",
     "test": "npm run build && node --test test/*.test.mjs"
   },

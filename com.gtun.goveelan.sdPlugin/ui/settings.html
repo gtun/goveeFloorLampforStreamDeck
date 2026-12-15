@@ -40,6 +40,13 @@
 	input:focus { outline: none; border-color: var(--accent); }
 	input.invalid { border-color: var(--danger); }
 	input#ip { flex: 1; }
+	select { font: inherit; color: var(--text); background: var(--field); border: 1px solid transparent; border-radius: 3px; height: 24px; min-width: 0; flex: 1; }
+	#favList { margin-left: 104px; }
+	#favList summary { padding: 3px 0; cursor: pointer; }
+	#favList summary small { color: var(--accent); margin-left: 4px; }
+	#favList .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; padding: 2px 0 6px 12px; }
+	#favList .grid label { display: flex; align-items: center; gap: 5px; }
+	input[type="checkbox"] { height: auto; margin: 0; accent-color: var(--accent); }
 	input.num { width: 72px; }
 	.unit { color: var(--muted); }
 	button {
@@ -85,6 +92,24 @@
 
 	<hr />
 
+	<div id="sceneRows" hidden>
+		<div class="row"><label>Favorites</label><div class="val"><span id="favCount"></span><button id="favClear">Clear</button></div></div>
+		<div class="note">Ticked scenes become the first list on the dial. Tap the category name on the screen for the others.</div>
+		<div id="favList"></div>
+	</div>
+
+	<div id="keyRows" hidden>
+		<div class="row"><label for="scene">Scene</label><div class="val"><select id="scene"></select></div></div>
+		<div class="row"><label for="level">Speed</label><div class="val"><select id="level"></select></div></div>
+		<div class="row">
+			<label for="bright">Brightness</label>
+			<div class="val"><input id="bright" class="num" type="number" min="1" max="100" placeholder="Keep" /><span class="unit">%</span></div>
+		</div>
+		<div class="note">Leave brightness empty to keep the current one. Press the key again to go back to the previous color or white.</div>
+	</div>
+	<div id="skuNote" class="note" hidden></div>
+
+	<div id="stepRows">
 	<div class="row">
 		<label for="step">Step per click</label>
 		<div class="val">
@@ -97,6 +122,7 @@
 		<div class="val presets" id="presets"></div>
 	</div>
 	<div class="note" id="stepNote"></div>
+	</div>
 
 	<div id="kelvinRows" hidden>
 		<hr />
@@ -114,7 +140,7 @@
 	<hr />
 	<div class="note">
 		Needs <b>LAN Control</b> switched on for the light in the Govee Home app (device → settings). No API key or Govee account is used.
-		Tap the touch screen or press the dial to turn the light on or off.
+		<span id="hint">Tap the touch screen or press the dial to turn the light on or off.</span>
 	</div>
 
 <script>
@@ -136,9 +162,84 @@
 	function save() { send("setSettings", settings); }
 	function status(text, cls) { const el = $("status"); el.textContent = text; el.className = "note " + (cls || ""); }
 
+	let categories = [];
+	const HINTS = {
+		scene: "On the screen: tap Scene, Speed or Bright to pick what the dial changes, the top left for the next category, the top right for power.",
+		scenekey: "",
+	};
+	const option = (value, text) => { const o = document.createElement("option"); o.value = value; o.textContent = text; return o; };
+
+	/** Favorites list: built once, then only its ticks are updated, so open sections stay open. */
+	function renderFavorites() {
+		const favs = settings.favorites || [];
+		const list = $("favList");
+		if (!list.children.length) {
+			for (const c of categories) {
+				const d = document.createElement("details");
+				const sum = document.createElement("summary");
+				sum.append(c.name, document.createElement("small"));
+				const grid = document.createElement("div");
+				grid.className = "grid";
+				for (const s of c.scenes) {
+					const label = document.createElement("label");
+					const box = document.createElement("input");
+					box.type = "checkbox";
+					box.value = s.code;
+					box.onchange = () => {
+						const rest = (settings.favorites || []).filter((f) => f !== s.code);
+						settings.favorites = box.checked ? [...rest, s.code] : rest;
+						save(); render();
+					};
+					label.append(box, s.name);
+					grid.append(label);
+				}
+				d.append(sum, grid);
+				list.append(d);
+			}
+		}
+		for (const box of list.querySelectorAll("input")) box.checked = favs.includes(Number(box.value));
+		for (const d of list.children) {
+			const n = d.querySelectorAll("input:checked").length;
+			d.querySelector("small").textContent = n ? `${n} ticked` : "";
+		}
+		$("favCount").textContent = favs.length ? `${favs.length} scenes` : "None yet";
+		$("favClear").hidden = !favs.length;
+	}
+
+	function renderKey() {
+		const sel = $("scene");
+		if (!sel.children.length && categories.length) {
+			sel.append(option("", "Choose a scene…"));
+			for (const c of categories) {
+				const g = document.createElement("optgroup");
+				g.label = c.name;
+				for (const s of c.scenes) g.append(option(s.code, s.name));
+				sel.append(g);
+			}
+		}
+		sel.value = settings.scene || "";
+		const scene = categories.flatMap((c) => c.scenes).find((s) => s.code === settings.scene);
+		const level = $("level");
+		level.innerHTML = "";
+		level.disabled = !scene || !scene.levels;
+		if (level.disabled) level.append(option("", scene ? "Fixed for this scene" : "–"));
+		else for (let i = 1; i <= scene.levels; i++) level.append(option(i, i === scene.defaultLevel ? `${i} (normal)` : i));
+		if (scene && scene.levels) level.value = settings.level || scene.defaultLevel;
+		$("bright").value = settings.brightness || "";
+	}
+
 	function render() {
-		const k = KINDS[kind];
 		$("ip").value = settings.ip || "";
+		const scenes = kind in HINTS;
+		$("stepRows").hidden = scenes;
+		$("sceneRows").hidden = kind !== "scene";
+		$("keyRows").hidden = kind !== "scenekey";
+		if (scenes) {
+			$("hint").textContent = HINTS[kind];
+			if (kind === "scene") renderFavorites(); else renderKey();
+			return;
+		}
+		const k = KINDS[kind];
 		$("step").value = settings.step || k.def;
 		$("stepUnit").textContent = k.unit;
 		$("stepNote").textContent = `How much each click of the dial changes ${k.what}. Turning fast sends several clicks at once.`;
@@ -176,6 +277,18 @@
 			save(); render();
 		});
 	}
+	$("favClear").onclick = () => { settings.favorites = []; save(); render(); };
+	$("scene").addEventListener("change", () => {
+		settings.scene = Number($("scene").value) || undefined;
+		delete settings.level; // levels differ per scene
+		save(); render();
+	});
+	$("level").addEventListener("change", () => { settings.level = Number($("level").value) || undefined; save(); });
+	$("bright").addEventListener("change", () => {
+		const n = Math.round(Number($("bright").value));
+		settings.brightness = n >= 1 ? Math.min(100, n) : undefined;
+		save(); render();
+	});
 	$("scan").onclick = () => {
 		$("scan").disabled = true;
 		$("scan").textContent = "Searching…";
@@ -206,6 +319,11 @@
 				found.appendChild(b);
 			}
 			found.hidden = false;
+		} else if (msg.cmd === "scenesResult") {
+			categories = msg.categories;
+			$("skuNote").textContent = `These are the ${msg.sku} floor lamp's scenes. Other models may show something different.`;
+			$("skuNote").hidden = false;
+			render();
 		} else if (msg.cmd === "testResult") {
 			$("test").disabled = false;
 			if (!msg.listening) return status("Commands are sent, but status can't be read: UDP port 4002 is held by another program (another Govee plugin?).", "bad");
@@ -221,11 +339,14 @@
 		const ai = JSON.parse(actionInfo);
 		actionUuid = ai.action;
 		kind = actionUuid.split(".").pop();
-		if (!KINDS[kind]) kind = "brightness";
+		if (!KINDS[kind] && !(kind in HINTS)) kind = "brightness";
 		settings = ai.payload.settings || {};
 		render();
 		ws = new WebSocket("ws://127.0.0.1:" + port);
-		ws.onopen = () => ws.send(JSON.stringify({ event: registerEvent, uuid }));
+		ws.onopen = () => {
+			ws.send(JSON.stringify({ event: registerEvent, uuid }));
+			if (kind in HINTS) send("sendToPlugin", { cmd: "scenes" });
+		};
 		ws.onmessage = (e) => {
 			const m = JSON.parse(e.data);
 			if (m.event === "didReceiveSettings") { settings = m.payload.settings || {}; render(); }
